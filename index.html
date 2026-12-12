@@ -14,14 +14,15 @@
     <div class="auth-card">
       <p class="eyebrow">KAKEI-BO3</p>
       <h1 class="auth-title">OpenAI APIキーを入力してください</h1>
-      <p class="lead">AI整理に使うAPIキーは、この端末のブラウザ内だけに保存します。サーバー側には保存しません。</p>
+      <p class="lead">APIキーは通常この画面内だけで保持します。希望する場合のみ、このタブのセッションに保持します。解析時はCloudflare Pages Functions経由でOpenAIに送信します。</p>
       <form id="authForm" class="auth-form">
         <label class="auth-label">
           <span>OpenAI APIキー</span>
           <input id="gatePassword" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." />
         </label>
         <div class="controls">
-          <button id="unlockBtn" class="primary" type="submit">APIキーを保存して開始</button>
+          <label><input type="checkbox" id="gateRememberKey"> このタブ内でキーを保持（再読み込み時も）</label>
+          <button id="unlockBtn" class="primary" type="submit">APIキーを設定して開始</button>
         </div>
       </form>
       <div id="authStatus" class="status">OpenAI APIキー未入力です。</div>
@@ -194,14 +195,15 @@
     <section class="card settings-card">
       <div class="card-head">
         <h2>OpenAI APIキー</h2>
-        <p>各自のAPIキーをこの端末に保存して使います。キーはブラウザ内に保存され、解析時だけ送信されます。</p>
+        <p>キーは通常メモリー内だけで保持し、解析時だけ送信されます。</p>
       </div>
       <label class="settings-label" for="apiKeyInput">
         <span>APIキー</span>
         <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." />
       </label>
       <div class="controls compact-controls">
-        <button id="saveApiKeyBtn" class="primary" type="button">APIキーを保存 / 更新</button>
+        <label><input type="checkbox" id="settingsRememberKey"> このタブ内でキーを保持（再読み込み時も）</label>
+        <button id="saveApiKeyBtn" class="primary" type="button">APIキーを設定 / 更新</button>
         <button id="clearApiKeyBtn" class="ghost danger" type="button">保存したAPIキーを削除</button>
       </div>
       <div id="apiKeyStatus" class="status">AI整理にはOpenAI APIキーが必要です。</div>
@@ -260,6 +262,6 @@
 
   </main>
 
-  <script src="app.js" defer></script>
+  <script src="app.js?v=20261212-security1" defer></script>
 </body>
 </html>

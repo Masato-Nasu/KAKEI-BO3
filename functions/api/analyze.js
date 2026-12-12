@@ -28,7 +28,7 @@ export async function onRequestPost(context) {
     const prompt = buildPrompt(availableCategories, imageParts.length, referenceCategory);
 
     const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
+      method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${suppliedApiKey}`,
