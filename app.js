@@ -157,20 +157,36 @@ let expandedSummaryCategories = new Set();
 let editingEntryId = null;
 let lastAutoSavedEntryId = null;
 
-function getStoredOpenAIApiKey() {
-  const current = String(localStorage.getItem(API_KEY_STORAGE_KEY) || '').trim();
-  if (current) return current;
-
-  for (const legacyKey of LEGACY_API_KEY_STORAGE_KEYS) {
-    const legacyValue = String(localStorage.getItem(legacyKey) || '').trim();
-    if (legacyValue) {
-      localStorage.setItem(API_KEY_STORAGE_KEY, legacyValue);
-      return legacyValue;
-    }
+/* BYOK_SESSION_START */
+let activeOpenAIKey = null;
+function removeLegacyKeys() {
+  let ok = true;
+  for (const key of [API_KEY_STORAGE_KEY, ...LEGACY_API_KEY_STORAGE_KEYS]) {
+    try { localStorage.removeItem(key); } catch { ok = false; }
   }
-
-  return '';
+  return ok;
 }
+function getStoredOpenAIApiKey() {
+  if (activeOpenAIKey !== null) return activeOpenAIKey;
+  activeOpenAIKey = '';
+  try { activeOpenAIKey = String(sessionStorage.getItem(API_KEY_STORAGE_KEY) || '').trim(); } catch {}
+  for (const key of [API_KEY_STORAGE_KEY, ...LEGACY_API_KEY_STORAGE_KEYS]) {
+    try { if (!activeOpenAIKey) activeOpenAIKey = String(localStorage.getItem(key) || '').trim(); } catch {}
+  }
+  if (!removeLegacyKeys()) console.warn('旧APIキーの削除に失敗しました。サイト設定を確認してください。');
+  return activeOpenAIKey;
+}
+function setSessionKey(value, remember = false) {
+  activeOpenAIKey = value;
+  const removed = removeLegacyKeys();
+  let sessionOk = true;
+  try {
+    if (value && remember) sessionStorage.setItem(API_KEY_STORAGE_KEY, value);
+    else sessionStorage.removeItem(API_KEY_STORAGE_KEY);
+  } catch { sessionOk = false; }
+  return removed && sessionOk;
+}
+/* BYOK_SESSION_END */
 
 function hasOpenAIApiKey() {
   return !!getStoredOpenAIApiKey();
@@ -188,34 +204,34 @@ function showGate(message = 'OpenAI APIキーを入力してください。') {
   if (authStatusEl) authStatusEl.textContent = message;
 }
 
-function saveOpenAIApiKey(apiKey) {
+function saveOpenAIApiKey(apiKey, remember = false) {
   const trimmed = String(apiKey || '').trim();
   if (!trimmed) return { ok: false, error: 'OpenAI APIキーを入力してください。' };
   if (trimmed.length < 20) return { ok: false, error: 'OpenAI APIキーが短すぎるようです。' };
-  localStorage.setItem(API_KEY_STORAGE_KEY, trimmed);
+  if (!setSessionKey(trimmed, remember)) return { ok: true, warning: '保存設定を適用できませんでした。共有端末ではサイト設定を確認してください。' };
   return { ok: true };
 }
 
 async function unlockApp(event) {
   event?.preventDefault();
   const apiKey = String(gatePasswordEl?.value || '').trim();
-  const result = saveOpenAIApiKey(apiKey);
+  const result = saveOpenAIApiKey(apiKey, !!document.getElementById('gateRememberKey')?.checked);
   if (!result.ok) {
     showGate(result.error || 'OpenAI APIキーを入力してください。');
     return;
   }
 
   if (gatePasswordEl) gatePasswordEl.value = '';
-  if (authStatusEl) authStatusEl.textContent = 'APIキーをこの端末に保存しました。';
+  if (authStatusEl) authStatusEl.textContent = result.warning || 'APIキーを設定しました。';
   showApp();
-  statusEl.textContent = 'OpenAI APIキーを保存しました。画像を選択してください。';
+  statusEl.textContent = result.warning || 'OpenAI APIキーを設定しました。画像を選択してください。';
 }
 
 function syncApiKeySettingsUi() {
   if (apiKeyInputEl) apiKeyInputEl.value = '';
   if (apiKeyStatusEl) {
     apiKeyStatusEl.textContent = hasOpenAIApiKey()
-      ? 'APIキーはこの端末に保存されています。変更する場合だけ新しいキーを入力してください。'
+      ? 'APIキーは現在のタブで利用できます。変更する場合だけ新しいキーを入力してください。'
       : 'AI整理にはOpenAI APIキーが必要です。';
   }
 }
@@ -2015,8 +2031,9 @@ analyzeBtn.addEventListener('click', async () => {
     shouldApplySelectedCategoryToItems = !!requestedReferenceCategory;
     if (requestedReferenceCategory) formData.append('referenceCategory', requestedReferenceCategory);
 
+    if (apiKey !== getStoredOpenAIApiKey()) throw new Error('APIキーが変更されました。再試行してください。');
     const response = await fetch('/api/analyze', {
-      method: 'POST',
+      method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: {
         'x-openai-api-key': apiKey,
       },
@@ -2024,6 +2041,7 @@ analyzeBtn.addEventListener('click', async () => {
     });
 
     const data = await response.json();
+    if (apiKey !== getStoredOpenAIApiKey()) throw new Error('APIキーが変更されました。解析結果を破棄しました。');
     if (!response.ok) {
       throw new Error(data.error || '解析に失敗しました。');
     }
@@ -2894,7 +2912,7 @@ if (gatePasswordEl) {
 if (saveApiKeyBtn) {
   saveApiKeyBtn.addEventListener('click', () => {
     const apiKey = String(apiKeyInputEl?.value || '').trim();
-    const result = saveOpenAIApiKey(apiKey);
+    const result = saveOpenAIApiKey(apiKey, !!document.getElementById('settingsRememberKey')?.checked);
     if (!result.ok) {
       if (apiKeyStatusEl) apiKeyStatusEl.textContent = result.error || 'OpenAI APIキーを入力してください。';
       return;
@@ -2902,17 +2920,16 @@ if (saveApiKeyBtn) {
     if (apiKeyInputEl) apiKeyInputEl.value = '';
     showApp();
     syncApiKeySettingsUi();
-    statusEl.textContent = 'OpenAI APIキーを更新しました。';
+    statusEl.textContent = result.warning || 'OpenAI APIキーを更新しました。';
   });
 }
 
 if (clearApiKeyBtn) {
   clearApiKeyBtn.addEventListener('click', () => {
     if (!confirm('この端末に保存したOpenAI APIキーを削除しますか？')) return;
-    localStorage.removeItem(API_KEY_STORAGE_KEY);
-    LEGACY_API_KEY_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+    const cleared = setSessionKey('');
     syncApiKeySettingsUi();
-    showGate('OpenAI APIキーを削除しました。再入力してください。');
+    showGate(cleared ? 'OpenAI APIキーを削除しました。再入力してください。' : 'メモリー上のキーを削除しました。保存領域の削除にはサイト設定を確認してください。');
   });
 }
 
